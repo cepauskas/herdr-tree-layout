@@ -1,0 +1,79 @@
+# Tree
+
+A Herdr layout whose sidebar is one tree instead of separate Spaces and Agents lists:
+machine → space → the terminals and agents in it → the helpers (sub-agents) each agent
+started, with every application's git branch under it, and a "Requires attention" section
+right below. Tabs at the top are small rounded buttons that sit clear of the panes.
+
+## What you see
+
+- **Sidebar (268 px, `chrome`)**, top to bottom:
+  - Shipped `sheet-side` top row (search, fold button) and footer (machine picker, settings).
+  - **Machine heading**: 10.5 px uppercase, `dim`; right side "N working", "N need(s) you"
+    in `blocked`, a `+` (new space on that machine) and a fold chevron.
+  - **Space row** (26 px): fold chevron, 9 px color square (shared `space.colors`, default
+    `ansi6`), bold name, `⎇ branch`, an activity graph, `+added −removed`, `↑ahead ↓behind`;
+    a pulsing red "Needs input" pill (count when more than one) replaces the graph when an
+    agent inside is blocked.
+  - **Application rows**: program icon, title, activity graph, status mark (working:
+    spinning `spinner.svg` in `working`; blocked: pulsing "Needs input" pill; done: dot in
+    `done`; idle: hollow ring in `idle`). A grey second line (15 px, 11.5 px text, `dim`)
+    shows a branch icon and the pane's branch, or "none". Helpers are indented one 16 px step
+    under their agent and have no branch line.
+  - **Tabs**: a space with several tabs draws each tab that has more than one pane as a faint
+    rounded band (`foreground` at alpha `0a` for the shown tab, `06` otherwise); hovering a band
+    names the tab ("1 · <first agent's title>", or "2 · bash · <folder>", or the tab's own name).
+    One-pane tabs are not banded.
+  - **Focused row**: `foreground` at alpha `1c` fill and medium-weight text.
+  - **Requires attention**: after the last tree row, a hairline, then a small grey heading and
+    one row per blocked or done agent/helper (icon, title, space name, mark). Empty: faint grey
+    "All good, nothing requires attention".
+  - Narrower than 160 px: a rail of 22 px space squares with a status dot (pulsing red when
+    something needs input).
+- **Tab bar** (`tree-tabs`, a clone of the shipped `sheet-tabs`): 30 px rounded tab buttons
+  (radius 9, 12.5 px text), the active one with `background` fill and a 1 px `border`, centred
+  on the same line as the `+` button.
+
+## How it behaves
+
+- Order never changes with activity: spaces keep Herdr's order, rows keep pane order. Nothing
+  collapses by itself; spaces and machines fold only when their chevron/heading is clicked
+  (space folds are kept in `localStorage`).
+- Click a space row: `space.select`. Right-click: the shipped space menu
+  (`openOverlay` of `sheet-side` with `{menu: "space", space}`). Click an agent/terminal:
+  `pane.focus {terminal}`; a helper: `terminal.peek {terminal}`.
+- `agent.next`/`agent.prev` follow the tree's order (`setAgentOrder`).
+- Activity graphs: statuses sampled every 5 s while the window is visible, 60 samples;
+  each bar is 3 samples (15 s) and its height is the share of them working or blocked.
+  History lives in memory and starts empty after a restart or a save of the mod.
+- Git: per space (first tab's first terminal folder), refreshed every 15 s and when a
+  space's folder changes; branch per application comes from `panes()[i].branch`.
+
+## Built from
+
+- `layouts/tree.json`: a copy of the shipped `main` layout; its `sidebar-lists` column holds
+  one block `{ "mod": "tree-side" }`, and the `tabs` block uses `tree-tabs`. Shipped
+  `sheet-side` (`top`, `foot`), `sheet-pane`, `files`, `changes` are used as they are.
+- `mods/tree-side/`: `model.js` (pure tree building: grouping, helpers, tab groups,
+  attention list), `activity.js` (status history and bar buckets), `git.js` (branch,
+  ahead/behind, `git diff --shortstat HEAD`), `main.js` (drawing). The first three import
+  nothing from Herdr and are tested with Node: `cd mods/tree-side && node --test test/`.
+- `herdr` calls: `spaces`, `panes`, `agents`, `terminals`, `machines`, `focused`, `theme`,
+  `layout`, `window`, `shared`, `exec` (runs `git`), `run`, `openOverlay`, `setAgentOrder`.
+
+## Watch out
+
+- `herdr-app check` doesn't run git or later renders: a wrong builder argument (e.g.
+  `flex_shrink()` without a number) only fails in the live window.
+- Theme colors may already carry alpha; `alpha()` replaces it rather than appending.
+- A scroll area with `overflow_y_scrollbar` fills its parent, so "Requires attention" is
+  part of the same list, not pinned below it.
+- Look options (`pane_gaps`, …) are saved per layout name; a new layout starts at defaults.
+
+## Done when
+
+- `herdr-app check mods/tree-side` and `mods/tree-tabs` pass; `node --test test/` passes.
+- `layout.switch {name: "tree"}` shows machine heading, spaces in Herdr's order, every
+  terminal with its branch line, and "All good, nothing requires attention" when no agent
+  is blocked or done.
+- A blocked agent shows "Needs input" on its row and space row and in Requires attention.
