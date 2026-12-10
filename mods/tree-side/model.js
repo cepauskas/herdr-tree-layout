@@ -26,7 +26,8 @@ export const machineKey = machine => machine ?? "local";
 const helperStatus = s => (s === "error" ? "blocked" : s === "done" ? "idle" : s ?? null);
 
 export function buildTree(input) {
-  const { machines, spaces, panes, agents, terminals, focusedTerminal, git, collapsedMachines, collapsedSpaces = new Set() } = input;
+  const { machines, spaces, panes, agents, terminals, focusedTerminal, git, collapsedMachines, collapsedSpaces = new Set(),
+    helpersDefault = "show", helperChoices = {} } = input;
   const agentBy = new Map(agents.map(a => [a.address, a]));
 
   const kids = new Map();
@@ -56,8 +57,15 @@ export function buildTree(input) {
     const top = a
       ? { kind: "agent", address: a.address, title: a.pane_name || a.title, status: a.status, since: a.since }
       : { kind: "terminal", address: p.terminal, title: p.name || terminalTitle(p), status: p.status ?? null, since: null };
-    const row = { ...top, depth: 0, pane: p.pane, tab: p.tab, branch: p.branch ?? null, cwd: p.cwd ?? null, focused: p.terminal === focusedTerminal, program: a?.program ?? p.program ?? null };
-    bySpace.get(sid).push({ row, helpers: helpersOf(row.address, 1) });
+    const helpers = helpersOf(top.address, 1);
+    // Helpers fold per agent (the person's choice, else the layout's Helpers option);
+    // a helper that needs the person shows anyway.
+    const helpersFolded = helpers.length > 0 && (helperChoices[top.address] ?? helpersDefault === "folded");
+    const row = { ...top, depth: 0, pane: p.pane, tab: p.tab, branch: p.branch ?? null, cwd: p.cwd ?? null,
+      focused: p.terminal === focusedTerminal, program: a?.program ?? p.program ?? null,
+      pinned: a?.pinned ?? false, helperCount: helpers.length, helpersFolded };
+    const visible = helpersFolded ? helpers.filter(h => h.status === "blocked") : helpers;
+    bySpace.get(sid).push({ row, helpers, shown: [row, ...visible], all: [row, ...helpers] });
   }
 
   const spaceNodes = spaces.map(space => {
@@ -74,10 +82,10 @@ export function buildTree(input) {
             const mine = families.filter(f => f.row.tab === tab.id);
             // Grouped (drawn on one band) only with more than one pane; helpers don't count.
             return { tab, label: tabLabel(tab, mine), grouped: mine.length > 1,
-              rows: mine.flatMap(f => [f.row, ...f.helpers]) };
+              rows: mine.flatMap(f => f.shown) };
           })
         : null,
-      rows: families.flatMap(f => [f.row, ...f.helpers]),
+      rows: families.flatMap(f => f.shown),
       families,
     };
   });
@@ -88,17 +96,21 @@ export function buildTree(input) {
   if (!known.has("local")) known.set("local", { name: null, layout: "ready" });
   const machineList = [...known.values()].sort((a, b) => (a.name === null ? -1 : b.name === null ? 1 : a.name.localeCompare(b.name)));
 
-  const spaceOrder = [], rowOrder = {}, agentOrder = [];
+  // attention: everything waiting for the person (blocked: asked something; done: finished,
+  // their turn), in tree order, even under a collapsed machine or folded helpers.
+  const spaceOrder = [], rowOrder = {}, agentOrder = [], attention = [];
   const groups = machineList.map(m => {
     const mine = spaceNodes.filter(n => machineKey(n.space.machine) === machineKey(m.name));
     let working = 0, blocked = 0;
     for (const n of mine) {
       spaceOrder.push(n.space.id);
       rowOrder[n.space.id] = n.families.map(f => f.row.address);
-      for (const r of n.rows) {
+      for (const r of n.rows) if (agentBy.has(r.address)) agentOrder.push(r.address);
+      // Counts and attention see folded helpers too.
+      for (const r of n.families.flatMap(f => f.all)) {
         if (r.status === "working") working++;
         if (r.status === "blocked") blocked++;
-        if (agentBy.has(r.address)) agentOrder.push(r.address);
+        if (r.status === "blocked" || r.status === "done") attention.push({ row: r, space: n.space });
       }
       delete n.families;
     }
@@ -109,11 +121,6 @@ export function buildTree(input) {
       working, blocked, spaces: mine,
     };
   });
-
-  // Everything waiting for the person (blocked: asked something; done: finished, their turn),
-  // in tree order, even under a collapsed machine.
-  const attention = groups.flatMap(g => g.spaces.flatMap(n =>
-    n.rows.filter(r => r.status === "blocked" || r.status === "done").map(row => ({ row, space: n.space }))));
 
   return { groups, agentOrder, spaceOrder, rowOrder, attention };
 }

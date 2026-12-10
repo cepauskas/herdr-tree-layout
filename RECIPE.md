@@ -10,16 +10,25 @@ right below. Tabs at the top are small rounded buttons that sit clear of the pan
 - **Sidebar (268 px, `chrome`)**, top to bottom:
   - Shipped `sheet-side` top row (search, fold button) and footer (machine picker, settings).
   - **Machine heading**: 10.5 px uppercase, `dim`; right side "N working", "N need(s) you"
-    in `blocked`, a `+` (new space on that machine) and a fold chevron.
-  - **Space row** (26 px): fold chevron, 9 px color square (shared `space.colors`, default
-    `ansi6`), bold name, `⎇ branch`, an activity graph, `+added −removed`, `↑ahead ↓behind`;
-    a pulsing red "Needs input" pill (count when more than one) replaces the graph when an
-    agent inside is blocked.
+    in `blocked`, a `+` (new space on that machine, only when connected) and a fold chevron.
+    Remote machines also show what `hc machine ls` reports: a connection dot (`ansi2` / `dim`),
+    their state when not connected, a red ⚠ when agents stop at logout (opens `machine-add`),
+    a "needs a login: run `hc machine login <name>`" line with Copy, and "rebuilt · Connect"
+    (removes and re-adds the machine; its spaces are hidden until then).
+  - **Space row** (26 px): fold chevron, the space's mark (follows the layout's Space marks
+    option: a color square, or an 18 px strong-colored square with its first letter or leading
+    emoji, as the shipped sidebar draws it), bold name, an activity graph, `+added −removed`,
+    `↑ahead ↓behind`, and a `+` that shows the space and opens the shipped `new-menu`. A pulsing
+    red "Needs input" pill (count when more than one) replaces the graph when an agent inside is
+    blocked.
   - **Application rows**: program icon, title, activity graph, status mark (working:
     spinning `spinner.svg` in `working`; blocked: pulsing "Needs input" pill; done: dot in
     `done`; idle: hollow ring in `idle`). A grey second line (15 px, 11.5 px text, `dim`)
     shows a branch icon and the pane's branch, or "none". Helpers are indented one 16 px step
-    under their agent and have no branch line.
+    under their agent and have no branch line. An agent with helpers shows "N ⌄" to fold or
+    show them (remembered per agent; the default follows the layout's Helpers option; a helper
+    waiting for input always shows). Pinned agents (`terminal.pin`) get a pin icon and keep
+    their place.
   - **Tabs**: a space with several tabs draws each tab that has more than one pane as a faint
     rounded band (`foreground` at alpha `0a` for the shown tab, `06` otherwise); hovering a band
     names the tab ("1 · <first agent's title>", or "2 · bash · <folder>", or the tab's own name).
@@ -38,7 +47,7 @@ right below. Tabs at the top are small rounded buttons that sit clear of the pan
 
 - Order never changes with activity: spaces keep Herdr's order, rows keep pane order. Nothing
   collapses by itself; spaces and machines fold only when their chevron/heading is clicked
-  (space folds are kept in `localStorage`).
+  (space, machine and helper folds are kept in `localStorage`).
 - Click a space row: `space.select`. Right-click: the shipped space menu
   (`openOverlay` of `sheet-side` with `{menu: "space", space}`). Click an agent/terminal:
   `pane.focus {terminal}`; a helper: `terminal.peek {terminal}`.
@@ -59,7 +68,9 @@ right below. Tabs at the top are small rounded buttons that sit clear of the pan
   ahead/behind, `git diff --shortstat HEAD`), `main.js` (drawing). The first three import
   nothing from Herdr and are tested with Node: `cd mods/tree-side && node --test test/`.
 - `herdr` calls: `spaces`, `panes`, `agents`, `terminals`, `machines`, `focused`, `theme`,
-  `layout`, `window`, `shared`, `exec` (runs `git`), `run`, `openOverlay`, `setAgentOrder`.
+  `layout`, `layoutOptions`, `window`, `shared`, `exec` (runs `git`), `hc` (`machine ls`,
+  `machine rm`/`add` for Connect), `run`, `openOverlay`, `setAgentOrder`. `marks.js` and
+  `machines.js` repeat the shipped sidebar's space-mark and machine-status rules.
 
 ## Watch out
 

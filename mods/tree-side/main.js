@@ -2,10 +2,12 @@
 // Order is Herdr's and never changes with activity; an agent waiting for input is marked loudly.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, exec, focused, layout, machines, openOverlay, panes, run, setAgentOrder, shared, spaces, terminals, theme, window } from "herdr";
+import { agents, checking, exec, focused, layout, layoutOptions, machines, openOverlay, panes, run, setAgentOrder, spaces, terminals, theme, window } from "herdr";
 import { buildTree, machineKey } from "./model.js";
 import { Activity, buckets } from "./activity.js";
 import { gitInfo } from "./git.js";
+import { spaceMark } from "./marks.js";
+import { MachineStatus } from "./machines.js";
 
 const ROW = 26;
 const INDENT = 14;
@@ -44,6 +46,8 @@ function statusesNow() {
 }
 
 const FOLDS_KEY = "tree.folded-spaces";
+const MACHINE_FOLDS_KEY = "tree.folded-machines";
+const HELPERS_KEY = "tree.helpers-folded"; // agent address -> true (folded) / false (shown)
 function loadFolds(key = FOLDS_KEY) {
   try {
     const list = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -51,12 +55,21 @@ function loadFolds(key = FOLDS_KEY) {
   } catch { return new Set(); }
 }
 
+// Read fresh each time, so two copies never write over each other's clicks.
+function helperChoices() {
+  try {
+    const v = JSON.parse(localStorage.getItem(HELPERS_KEY) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
+
 export default class TreeSide extends View {
   init(_props, cx) {
     this.activity = new Activity(SAMPLES);
     this.git = {};          // space id -> GitInfo | null
     this.gitAt = {};        // space id -> "machine|cwd" last asked
-    this.collapsed = new Set();
+    this.collapsed = loadFolds(MACHINE_FOLDS_KEY);
+    this.machines = new MachineStatus(cx); // remote machines' connection state
     this.spaceFolds = loadFolds(); // space ids folded by the person, kept across restarts
     if (checking()) return;
     this.activity.sample(statusesNow());
@@ -104,18 +117,13 @@ export default class TreeSide extends View {
       machines: machines(), spaces: spaces(), panes: panes(), agents: agents(), terminals: terminals(),
       focusedTerminal: focused()?.terminal ?? null, git: this.git,
       collapsedMachines: this.collapsed, collapsedSpaces: this.spaceFolds,
+      helpersDefault: layoutOptions().helpers ?? "show", helperChoices: helperChoices(),
     });
     setAgentOrder(result.agentOrder);
     return result;
   }
 
   // --- small pieces ---
-
-  fill(t, space) {
-    const color = shared("space.colors")?.[space.id];
-    if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) return color;
-    return t[color ?? "ansi6"] ?? t.ansi6 ?? t.accent;
-  }
 
   mark(t, status) {
     const slot = h_flex().w(14).flex_none().items_center().justify_center();
@@ -165,24 +173,64 @@ export default class TreeSide extends View {
       .child(div().flex_1().min_w(0).truncate().child(r.branch ?? "none"));
   }
 
+  // "2 ⌄": how many helpers an agent has; click to fold or show them (remembered per agent).
+  helperToggle(t, r) {
+    return h_flex().id(`helpers-${r.address}`).h(18).px(4).gap(2).flex_none().items_center().rounded(5)
+      .text_size(11).text_color(t.dim).hover(st => st.bg(t.selected).text_color(t.foreground))
+      .tooltip(r.helpersFolded ? "Show helpers" : "Hide helpers")
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        localStorage.setItem(HELPERS_KEY, JSON.stringify({ ...helperChoices(), [r.address]: !r.helpersFolded }));
+        cx.notify();
+      })
+      .child(String(r.helperCount))
+      .child(icon(r.helpersFolded ? "chevron-right" : "chevron-down", 10));
+  }
+
   // --- rows ---
 
-  machineRow(t, g) {
+  // A machine's heading, plus, for a remote one, what the core says about it: connected or not,
+  // agents stop at logout (⚠), needs a login (command + Copy), rebuilt (Connect).
+  machineRows(t, g) {
     const key = machineKey(g.machine);
+    const ms = this.machines.status(g.machine);
     const suffix = g.state === "loading" ? " (loading)" : g.state === "unavailable" ? " (offline)" : "";
-    return h_flex().id(`m-${key}`).h(24).mt(6).px(8).gap(6).flex_none().items_center().rounded(7)
+    const remote = g.machine !== null;
+    const head = h_flex().id(`m-${key}`).h(24).mt(6).px(8).gap(6).flex_none().items_center().rounded(7)
       .text_size(10.5).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
-      .on_click((_e, cx) => { this.collapsed.has(key) ? this.collapsed.delete(key) : this.collapsed.add(key); cx.notify(); })
-      .child(icon(g.machine ? "server" : "monitor", 12))
+      .on_click((_e, cx) => { this.toggleFold(key, this.collapsed, MACHINE_FOLDS_KEY); cx.notify(); })
+      .when(remote && ms.stopsAtLogout, el => el.child(div().id(`m-logout-${key}`).flex_none().text_color(t.blocked)
+        .tooltip("Agents stop when you disconnect. Click for the fix.")
+        .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); })
+        .child("⚠")))
+      .child(icon(remote ? "server" : "monitor", 12))
       .child(div().flex_1().min_w(0).truncate().child(`${g.label.toUpperCase()}${suffix}`))
+      .when(remote && !ms.connected && !ms.rebuilt && !ms.login, el => el.child(div().flex_none().child(ms.state)))
+      .when(remote && ms.rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
+        .child(div().max_w(140).truncate().child(ms.repair?.error || "rebuilt ·"))
+        .child(div().id(`m-connect-${key}`).text_color(ms.repair?.error ? t.blocked : t.muted).hover(st => st.text_color(t.foreground))
+          .tooltip(ms.repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.machines.reconnect(ms.machine, cx, name => this.collapsed.delete(machineKey(name))); })
+          .child(ms.repair?.busy ? "Connecting…" : "Connect"))))
       .when(g.working > 0, el => el.child(div().flex_none().child(`${g.working} working`)))
       .when(g.blocked > 0, el => el.child(div().flex_none().text_color(t.blocked).child(`${g.blocked} need${g.blocked === 1 ? "s" : ""} you`)))
-      .child(div().id(`new-space-${key}`).size(18).flex_none().flex().items_center().justify_center().rounded(5)
+      .when(ms.connected, el => el.child(div().id(`new-space-${key}`).size(18).flex_none().flex().items_center().justify_center().rounded(5)
         .text_color(t.dim).hover(st => st.bg(t.selected).text_color(t.foreground))
-        .tooltip(g.machine ? `New space on ${g.label}` : "New space")
+        .tooltip(remote ? `New space on ${g.label}` : "New space")
         .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: g.machine ?? "" }); })
-        .child(icon("plus", 12)))
+        .child(icon("plus", 12))))
+      .when(remote, el => el.child(div().size(6).rounded(3).flex_none().bg(ms.connected ? t.ansi2 ?? t.done : t.dim)))
       .child(icon(g.collapsed ? "chevron-right" : "chevron-down", 11));
+    if (!remote || !ms.login) return [head];
+    const login = ms.login;
+    return [head, v_flex().px(8).pb(6).gap(3).flex_none()
+      .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
+      .child(h_flex().gap(5).items_center()
+        .child(div().flex_1().min_w(0).truncate().tooltip(login).text_size(11).text_color(t.muted).child(login))
+        .child(div().id(`m-login-copy-${key}`).flex_none().px(5).py(2).rounded(4)
+          .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(st => st.bg(t.hover))
+          .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
+          .child(this.copiedLogin === login ? "Copied" : "Copy")))];
   }
 
   spaceRow(t, n, offline) {
@@ -202,9 +250,8 @@ export default class TreeSide extends View {
         .tooltip(n.collapsed ? "Expand" : "Collapse")
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(s.id); cx.notify(); })
         .child(icon(n.collapsed ? "chevron-right" : "chevron-down", 11)))
-      .child(div().size(9).rounded(3).flex_none().bg(this.fill(t, s)))
+      .child(spaceMark(t, s, 18, 10.5, 9))
       .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).child(s.name))
-      .when(Boolean(g), el => el.child(div().min_w(0).flex_shrink(1).truncate().text_size(12).text_color(t.muted).child(`⎇ ${g.branch}`)))
       .child(div().flex_1())
       .when(n.needsInput > 0, el => el.child(this.needsInput(t, n.needsInput > 1 ? `${n.needsInput} need input` : "Needs input")))
       .when(Boolean(spark) && !n.needsInput, el => el.child(spark))
@@ -212,7 +259,16 @@ export default class TreeSide extends View {
         .when(g.added > 0, e => e.child(div().text_color(t.ansi2 ?? t.done).child(`+${g.added}`)))
         .when(g.removed > 0, e => e.child(div().text_color(t.ansi1 ?? t.blocked).child(`−${g.removed}`)))))
       .when(Boolean(g?.ahead), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`↑${g.ahead}`)))
-      .when(Boolean(g?.behind), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`↓${g.behind}`)));
+      .when(Boolean(g?.behind), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`↓${g.behind}`)))
+      // New tab in this space: Herdr's own new-tab menu acts on the shown space, so show it first.
+      .child(div().id(`new-tab-${s.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(5)
+        .text_color(t.dim).hover(st => st.bg(t.selected).text_color(t.foreground)).tooltip("New tab here")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          run("space.select", { id: s.id });
+          openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 });
+        })
+        .child(icon("plus", 12)));
   }
 
   // A tab with several panes: its rows share one faint rounded band, much lighter than
@@ -233,6 +289,8 @@ export default class TreeSide extends View {
       .child(div().flex_1().min_w(0).truncate()
         .text_color(helper ? t.muted : t.foreground).text_size(helper ? 12.5 : 13).child(r.title || r.address))
       .when(Boolean(spark), el => el.child(spark))
+      .when(r.pinned, el => el.child(icon("pin", 11).text_color(t.dim)))
+      .when(r.helperCount > 0, el => el.child(this.helperToggle(t, r)))
       .child(this.mark(t, r.status));
     return v_flex().id(`r-${r.address}`).flex_none().rounded(7).pb(helper ? 0 : 3)
       // Focused: a clearly darker fill than any band or hover.
@@ -250,8 +308,9 @@ export default class TreeSide extends View {
     const out = [];
     for (const g of tree.groups) {
       if (!g.spaces.length && g.machine !== null) continue;
-      out.push(this.machineRow(t, g));
-      if (g.collapsed) continue;
+      out.push(...this.machineRows(t, g));
+      // A rebuilt machine shows only its heading until it's connected again.
+      if (g.collapsed || (g.machine !== null && this.machines.status(g.machine).rebuilt)) continue;
       if (!g.spaces.length) {
         out.push(h_flex().id("empty").h(ROW).px(8).gap(6).items_center().text_size(12).text_color(t.dim)
           .child("No spaces yet")
@@ -280,7 +339,7 @@ export default class TreeSide extends View {
       for (const n of g.spaces) {
         out.push(h_flex().id(`rail-${n.space.id}`).h(30).flex_none().items_center().justify_center().cursor_pointer()
           .tooltip(n.space.name).on_click(() => run("space.select", { id: n.space.id }))
-          .child(div().relative().size(22).rounded(6).bg(this.fill(t, n.space))
+          .child(div().relative().size(22).child(spaceMark(t, n.space, 22, 11.5, 22))
             .when(n.space.active, el => el.border(2).border_color(t.foreground))
             .when(Boolean(n.status) && n.status !== "idle", el => el.child(
               div().absolute().right(-3).bottom(-3).size(n.needsInput ? 11 : 9).rounded_full().border(1.5).border_color(t.chrome)

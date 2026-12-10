@@ -269,3 +269,43 @@ test("a tab with a single pane is not grouped", () => {
   }));
   assert.deepEqual(rowsOf(t, "a").tabGroups.map(g => g.grouped), [true, false]);
 });
+
+const helperWorld = (o = {}) => input({
+  spaces: [space("a")],
+  panes: [agentPane("x", "a", "working")],
+  agents: [agent("x", "a", "working")],
+  terminals: [helper("h1", "x", "working"), helper("h2", "h1", "idle")],
+  ...o,
+});
+
+test("helpers shown by default; agent row knows it has helpers", () => {
+  const n = rowsOf(buildTree(helperWorld()), "a");
+  assert.deepEqual(n.rows.map(r => r.address), ["x", "h1", "h2"]);
+  assert.equal(n.rows[0].helperCount, 2);
+  assert.equal(n.rows[0].helpersFolded, false);
+});
+
+test("helpers option 'folded' hides them; a per-agent choice wins", () => {
+  const folded = rowsOf(buildTree(helperWorld({ helpersDefault: "folded" })), "a");
+  assert.deepEqual(folded.rows.map(r => r.address), ["x"]);
+  assert.equal(folded.rows[0].helpersFolded, true);
+  const opened = rowsOf(buildTree(helperWorld({ helpersDefault: "folded", helperChoices: { x: false } })), "a");
+  assert.deepEqual(opened.rows.map(r => r.address), ["x", "h1", "h2"]);
+  const closed = rowsOf(buildTree(helperWorld({ helperChoices: { x: true } })), "a");
+  assert.deepEqual(closed.rows.map(r => r.address), ["x"]);
+});
+
+test("a helper that needs you always shows, and stays in attention", () => {
+  const t = buildTree(helperWorld({ helperChoices: { x: true }, terminals: [helper("h1", "x", "error"), helper("h2", "x", "idle")] }));
+  assert.deepEqual(rowsOf(t, "a").rows.map(r => r.address), ["x", "h1"]);
+  assert.deepEqual(t.attention.map(a => a.row.address), ["h1"]);
+});
+
+test("pinned agents are marked, not moved", () => {
+  const t = buildTree(input({
+    spaces: [space("a")],
+    panes: [agentPane("x", "a", "idle"), agentPane("y", "a", "idle")],
+    agents: [agent("x", "a", "idle"), agent("y", "a", "idle", { pinned: true })],
+  }));
+  assert.deepEqual(rowsOf(t, "a").rows.map(r => [r.address, r.pinned]), [["x", false], ["y", true]]);
+});
