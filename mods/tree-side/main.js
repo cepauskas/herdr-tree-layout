@@ -8,6 +8,7 @@ import { Activity, buckets } from "./activity.js";
 import { gitInfo } from "./git.js";
 import { spaceMark } from "./marks.js";
 import { MachineStatus } from "./machines.js";
+import { MachineStats } from "./stats.js";
 
 const ROW = 26;
 const INDENT = 14;
@@ -15,6 +16,8 @@ const BRANCH_ROW = 15;
 const SAMPLE_MS = 5000;
 const PER_BAR = 3;
 const SAMPLES = 20 * PER_BAR; // 20 bars, 5 minutes
+const HOT_PERCENT = 90; // CPU, GPU, RAM or SSD at or above this shows red
+const HOT_DEGREES = 85; // so does the temperature
 const RAIL_BELOW = 160; // sidebar narrower than this: draw the rail (as the shipped sidebar does)
 const icon = (name, size) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 
@@ -70,15 +73,18 @@ export default class TreeSide extends View {
     this.gitAt = {};        // space id -> "machine|cwd" last asked
     this.collapsed = loadFolds(MACHINE_FOLDS_KEY);
     this.machines = new MachineStatus(cx); // remote machines' connection state
+    this.stats = new MachineStats(); // CPU, GPU, RAM, SSD, power, temperature per machine
     this.spaceFolds = loadFolds(); // space ids folded by the person, kept across restarts
     if (checking()) return;
     this.activity.sample(statusesNow());
     this.refreshGit(cx, true);
+    this.sampleStats(cx);
     // Activity every 5 s (3 samples make one 15 s bar); git in full every third tick.
     let tick = 0;
     cx.timer.every(SAMPLE_MS, cx => {
       if (!window()?.visible) return;
       this.activity.sample(statusesNow());
+      this.sampleStats(cx);
       if (++tick % PER_BAR === 0) this.refreshGit(cx, true);
       cx.notify();
     });
@@ -105,6 +111,13 @@ export default class TreeSide extends View {
       }
       if (changed) cx.notify();
     });
+  }
+
+  // This computer always; a remote machine only while connected.
+  sampleStats(cx) {
+    for (const m of machines()) {
+      if (m.name === null || this.machines.status(m.name).connected) this.stats.sample(exec, m.name, cx);
+    }
   }
 
   toggleFold(id, folds = this.spaceFolds, key = FOLDS_KEY) {
@@ -233,6 +246,26 @@ export default class TreeSide extends View {
           .child(this.copiedLogin === login ? "Copied" : "Copy")))];
   }
 
+  // Under a machine heading: CPU GPU RAM SSD in columns, power over temperature at the right.
+  statsRow(t, g) {
+    const s = this.stats.get(g.machine);
+    if (!s || (g.machine !== null && !this.machines.status(g.machine).connected)) return null;
+    const pct = v => (v === null ? "–" : `${v}%`);
+    // Grey until a value nears its limit, then red.
+    const tone = (v, limit) => (v !== null && v >= limit ? t.blocked : t.muted);
+    const col = (label, v) => v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_color(t.dim).child(label))
+      .child(div().text_color(tone(v, HOT_PERCENT)).child(pct(v)));
+    return h_flex().id(`stats-${machineKey(g.machine)}`).px(8).pt(2).pb(14).gap(4).flex_none().text_size(10.5)
+      .child(col("CPU", s.cpu))
+      .child(col("GPU", s.gpu))
+      .child(col("RAM", s.ram))
+      .child(col("SSD", s.ssd))
+      .child(v_flex().flex_none().items_end().gap(1).text_color(t.muted)
+        .child(div().child(s.watts === null ? "" : `${s.watts}W`))
+        .child(div().text_color(tone(s.temp, HOT_DEGREES)).child(s.temp === null ? "" : `${s.temp}°`)));
+  }
+
   spaceRow(t, n, offline) {
     const s = n.space, g = n.git;
     const addresses = n.rows.map(r => r.address);
@@ -309,6 +342,8 @@ export default class TreeSide extends View {
     for (const g of tree.groups) {
       if (!g.spaces.length && g.machine !== null) continue;
       out.push(...this.machineRows(t, g));
+      const stats = this.statsRow(t, g);
+      if (stats) out.push(stats);
       // A rebuilt machine shows only its heading until it's connected again.
       if (g.collapsed || (g.machine !== null && this.machines.status(g.machine).rebuilt)) continue;
       if (!g.spaces.length) {
