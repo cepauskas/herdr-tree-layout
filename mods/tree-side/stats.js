@@ -1,4 +1,4 @@
-// Live machine stats for the machine headings: CPU, GPU, RAM, SSD, power and temperature.
+// Live machine stats for the machine headings: CPU, GPU, RAM, SSD, battery and temperature.
 // One POSIX sh script runs on each machine (exec `on:` it) and reads only /proc and /sys,
 // so a remote Linux machine needs nothing installed. A value the machine can't report is null.
 // CPU and Intel GPU busy are measured over half a second inside the script, so it keeps no state.
@@ -27,38 +27,29 @@ if [ -z "$g" ] && [ -n "$rc6" ]; then
 fi
 r=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if (t) printf "%d", 100*(t-a)/t}' /proc/meminfo)
 s=$(df -P / 2>/dev/null | awk 'NR==2{sub("%","",$5); print $5}')
-w=
-for l in /sys/class/hwmon/hwmon*/power*_label; do
-  [ -r "$l" ] || continue
-  case $(cat "$l") in "System Total"*) w=$(cat "$(echo "$l" | sed 's/_label$/_input/')"); break;; esac
+b= bs=
+for d in /sys/class/power_supply/*; do
+  [ "$(cat "$d/type" 2>/dev/null)" = Battery ] && [ -r "$d/capacity" ] || continue
+  b=$(cat "$d/capacity"); bs=$(cat "$d/status" 2>/dev/null | tr -d ' '); break
 done
-if [ -z "$w" ]; then
-  for b in /sys/class/power_supply/*; do
-    [ "$(cat "$b/type" 2>/dev/null)" = Battery ] || continue
-    if [ -r "$b/power_now" ]; then w=$(cat "$b/power_now")
-    elif [ -r "$b/current_now" ] && [ -r "$b/voltage_now" ]; then w=$(( $(cat "$b/current_now") / 1000 * ($(cat "$b/voltage_now") / 1000) ))
-    fi
-    [ -n "$w" ] && break
-  done
-fi
-w=$(echo "$w" | tr -d -)
 t=
 for h in /sys/class/hwmon/hwmon*; do
   case $(cat "$h/name" 2>/dev/null) in coretemp|k10temp|zenpower|cpu_thermal) t=$(cat "$h/temp1_input" 2>/dev/null); break;; esac
 done
 [ -z "$t" ] && t=$(cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1)
-echo "cpu=$c gpu=$g ram=$r ssd=$s uw=$w mc=$t"
+echo "cpu=$c gpu=$g ram=$r ssd=$s bat=$b bs=$bs mc=$t"
 `;
 
 const num = v => (v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
-// "cpu=23 gpu=27 ram=82 ssd=57 uw=16000000 mc=47000" -> { cpu, gpu, ram, ssd, watts, temp }
+// "cpu=23 gpu=27 ram=82 ssd=57 bat=83 bs=Discharging mc=47000"
+//   -> { cpu, gpu, ram, ssd, battery, charging, temp }; battery is null without one.
 export function parseStats(stdout) {
   const f = Object.fromEntries((stdout.trim().split("\n").pop() ?? "").split(/\s+/).map(p => p.split("=")));
-  const uw = num(f.uw), mc = num(f.mc);
+  const mc = num(f.mc), battery = num(f.bat);
   return {
     cpu: num(f.cpu), gpu: num(f.gpu), ram: num(f.ram), ssd: num(f.ssd),
-    watts: uw === null ? null : Math.round(uw / 1e6),
+    battery, charging: battery !== null && (f.bs === "Charging" || f.bs === "Full"),
     temp: mc === null ? null : Math.round(mc / 1000),
   };
 }

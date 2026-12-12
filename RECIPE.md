@@ -46,10 +46,11 @@ Files and Search blocks have no mod and stay empty or hidden.
     a "needs a login: run `hc machine login <name>`" line with Copy, and "rebuilt · Connect"
     (removes and re-adds the machine; its spaces are hidden until then).
   - **Machine stats** under each heading (this computer, and remote machines while connected):
-    one 9.5 px line of icon + value for CPU, GPU, RAM, SSD, watts and °C (10 px `dim` icons from
-    `icons/`, Lucide-style, the name in the tooltip; `muted` value, `blocked` red at ≥ 90 % or ≥ 85 °C). `stats.js` runs one sh script on the machine every 5 s that reads
-    only /proc and /sys (Linux; GPU from nvidia-smi, amdgpu busy or i915 rc6; power from a hwmon
-    "System Total" sensor or the battery). Anything it can't read shows "–" or nothing.
+    one 9.5 px line of icon + value for CPU, GPU, RAM, SSD, battery and °C (10 px `dim` icons from
+    `icons/`, Lucide-style, the name in the tooltip; `muted` value, `blocked` red at ≥ 90 % or ≥ 85 °C, or battery ≤ 15 % not charging; battery
+    has a charging icon while plugged in and is left out on machines without one). `stats.js` runs one sh script on the machine every 5 s that reads
+    only /proc and /sys (Linux; GPU from nvidia-smi, amdgpu busy or i915 rc6; battery from
+    /sys/class/power_supply `capacity` and `status`). Anything it can't read shows "–" or nothing.
   - **Space row** (26 px): fold chevron, the space's mark (follows the layout's Space marks
     option: a color square, or an 18 px strong-colored square with its first letter or leading
     emoji, as the shipped sidebar draws it), bold name, an activity graph, `+added −removed`,

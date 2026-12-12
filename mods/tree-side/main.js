@@ -18,6 +18,7 @@ const PER_BAR = 3;
 const SAMPLES = 20 * PER_BAR; // 20 bars, 5 minutes
 const HOT_PERCENT = 90; // CPU, GPU, RAM or SSD at or above this shows red
 const HOT_DEGREES = 85; // so does the temperature
+const LOW_BATTERY = 15; // percent, red below it while not charging
 const RAIL_BELOW = 160; // sidebar narrower than this: draw the rail (as the shipped sidebar does)
 const icon = (name, size) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 
@@ -73,7 +74,7 @@ export default class TreeSide extends View {
     this.gitAt = {};        // space id -> "machine|cwd" last asked
     this.collapsed = loadFolds(MACHINE_FOLDS_KEY);
     this.machines = new MachineStatus(cx); // remote machines' connection state
-    this.stats = new MachineStats(); // CPU, GPU, RAM, SSD, power, temperature per machine
+    this.stats = new MachineStats(); // CPU, GPU, RAM, SSD, battery, temperature per machine
     this.spaceFolds = loadFolds(); // space ids folded by the person, kept across restarts
     if (checking()) return;
     this.activity.sample(statusesNow());
@@ -246,7 +247,7 @@ export default class TreeSide extends View {
           .child(this.copiedLogin === login ? "Copied" : "Copy")))];
   }
 
-  // Under a machine heading: CPU GPU RAM SSD in columns, power over temperature at the right.
+  // Under a machine heading, one line: CPU GPU RAM SSD, battery (when there is one), temperature.
   statsRow(t, g) {
     const s = this.stats.get(g.machine);
     if (!s || (g.machine !== null && !this.machines.status(g.machine).connected)) return null;
@@ -263,7 +264,8 @@ export default class TreeSide extends View {
       .child(item("gpu", "GPU", pct(s.gpu), tone(s.gpu, HOT_PERCENT)))
       .child(item("ram", "RAM", pct(s.ram), tone(s.ram, HOT_PERCENT)))
       .child(item("ssd", "SSD", pct(s.ssd), tone(s.ssd, HOT_PERCENT)))
-      .when(s.watts !== null, el => el.child(item("power", "Power", `${s.watts}W`, t.muted)))
+      .when(s.battery !== null, el => el.child(item(s.charging ? "battery-charging" : "battery",
+        s.charging ? "Battery, charging" : "Battery", `${s.battery}%`, s.battery <= LOW_BATTERY && !s.charging ? t.blocked : t.muted)))
       .when(s.temp !== null, el => el.child(item("temp", "Temperature", `${s.temp}°`, tone(s.temp, HOT_DEGREES))));
   }
 
