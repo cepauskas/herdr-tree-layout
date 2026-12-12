@@ -253,17 +253,18 @@ export default class TreeSide extends View {
     const pct = v => (v === null ? "–" : `${v}%`);
     // Grey until a value nears its limit, then red.
     const tone = (v, limit) => (v !== null && v >= limit ? t.blocked : t.muted);
-    const col = (label, v) => v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_color(t.dim).child(label))
-      .child(div().text_color(tone(v, HOT_PERCENT)).child(pct(v)));
-    return h_flex().id(`stats-${machineKey(g.machine)}`).px(8).pt(2).pb(14).gap(4).flex_none().text_size(10.5)
-      .child(col("CPU", s.cpu))
-      .child(col("GPU", s.gpu))
-      .child(col("RAM", s.ram))
-      .child(col("SSD", s.ssd))
-      .child(v_flex().flex_none().items_end().gap(1).text_color(t.muted)
-        .child(div().child(s.watts === null ? "" : `${s.watts}W`))
-        .child(div().text_color(tone(s.temp, HOT_DEGREES)).child(s.temp === null ? "" : `${s.temp}°`)));
+    // One line: an icon per figure (its name in the tooltip), then the value.
+    const item = (name, title, text, color) => h_flex().id(`stat-${machineKey(g.machine)}-${name}`)
+      .flex_1().min_w(0).gap(3).items_center().tooltip(title)
+      .child(svg(`mods/tree-side/icons/${name}.svg`).size(10).flex_none().text_color(t.dim))
+      .child(div().text_color(color).child(text));
+    return h_flex().id(`stats-${machineKey(g.machine)}`).px(8).pt(1).pb(10).gap(4).flex_none().items_center().text_size(9.5)
+      .child(item("cpu", "CPU", pct(s.cpu), tone(s.cpu, HOT_PERCENT)))
+      .child(item("gpu", "GPU", pct(s.gpu), tone(s.gpu, HOT_PERCENT)))
+      .child(item("ram", "RAM", pct(s.ram), tone(s.ram, HOT_PERCENT)))
+      .child(item("ssd", "SSD", pct(s.ssd), tone(s.ssd, HOT_PERCENT)))
+      .when(s.watts !== null, el => el.child(item("power", "Power", `${s.watts}W`, t.muted)))
+      .when(s.temp !== null, el => el.child(item("temp", "Temperature", `${s.temp}°`, tone(s.temp, HOT_DEGREES))));
   }
 
   spaceRow(t, n, offline) {

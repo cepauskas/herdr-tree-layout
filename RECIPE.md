@@ -5,6 +5,36 @@ machine → space → the terminals and agents in it → the helpers (sub-agents
 started, with every application's git branch under it, and a "Requires attention" section
 right below. Tabs at the top are small rounded buttons that sit clear of the panes.
 
+## Requires
+
+Built and tried on herdr-app 0.1.21. The Files and Search panels come from
+[Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools), which ships each
+tool as its own package; install only these three (Apache-2.0):
+
+| Package | Gives | Needs |
+| --- | --- | --- |
+| [`file-explorer`](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/file-explorer) | the `files` block: the Files panel | `file-editor` |
+| [`file-editor`](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/file-editor) | `file-editor` (files open editable) and `editor-links` (file links in terminals open there) | — |
+| [`project-search`](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/project-search) | the `search` and `search-keys` blocks | `file-editor`, [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) |
+
+Install them with the [herdr-pkg manager](https://github.com/manastalukdar/herdr-pkg#install)
+(Herdr started once, `gh auth login` done: `file-explorer`'s icons exceed GitHub's anonymous
+download quota):
+
+```sh
+git clone https://github.com/manastalukdar/herdr-pkg.git /tmp/herdr-pkg
+python3 /tmp/herdr-pkg/scripts/install.py --no-adopt
+pkg="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/pkg/pkg.py"
+for p in file-editor file-explorer project-search; do
+  python3 "$pkg" install "stefanoginella/herdr-powertools/packages/$p" --yes
+done
+```
+
+Then copy this repo's `layouts/tree.json` and `mods/*` into `~/.config/herdr-app/`
+(`layouts/`, `mods/`) and switch with `herdr-app do layout.switch '{"name":"tree"}'`.
+Herdr reads only those copies: after a `git pull`, copy again. Without the packages the
+Files and Search blocks have no mod and stay empty or hidden.
+
 ## What you see
 
 - **Sidebar (268 px, `chrome`)**, top to bottom:
@@ -16,8 +46,8 @@ right below. Tabs at the top are small rounded buttons that sit clear of the pan
     a "needs a login: run `hc machine login <name>`" line with Copy, and "rebuilt · Connect"
     (removes and re-adds the machine; its spaces are hidden until then).
   - **Machine stats** under each heading (this computer, and remote machines while connected):
-    CPU, GPU, RAM, SSD columns (10.5 px; `dim` label, `muted` value, `blocked` red at ≥ 90 % or ≥ 85 °C) and
-    watts over °C at the right. `stats.js` runs one sh script on the machine every 5 s that reads
+    one 9.5 px line of icon + value for CPU, GPU, RAM, SSD, watts and °C (10 px `dim` icons from
+    `icons/`, Lucide-style, the name in the tooltip; `muted` value, `blocked` red at ≥ 90 % or ≥ 85 °C). `stats.js` runs one sh script on the machine every 5 s that reads
     only /proc and /sys (Linux; GPU from nvidia-smi, amdgpu busy or i915 rc6; power from a hwmon
     "System Total" sensor or the battery). Anything it can't read shows "–" or nothing.
   - **Space row** (26 px): fold chevron, the space's mark (follows the layout's Space marks
@@ -68,7 +98,7 @@ right below. Tabs at the top are small rounded buttons that sit clear of the pan
 - `layouts/tree.json`: a copy of the shipped `main` layout; its `sidebar-lists` column holds
   one block `{ "mod": "tree-side" }`, and the `tabs` block uses `tree-tabs`. Shipped
   `sheet-side` (`top`, `foot`), `sheet-pane`, `changes` are used as they are. The Files
-  panel is `file-explorer` (from Herdr Powertools, with its `file-editor`), so files open
+  panel is `file-explorer` (see Requires), so files open
   editable; the shipped `files` mod only previews them read-only. Its search button opens
   the `search` block (Powertools `project-search`) in the same panel; the 0 px
   `search-keys` block gives it its keyboard shortcut.
