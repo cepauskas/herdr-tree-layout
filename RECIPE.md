@@ -67,7 +67,9 @@ right below. Tabs at the top are small rounded buttons that sit clear of the pan
 
 - `layouts/tree.json`: a copy of the shipped `main` layout; its `sidebar-lists` column holds
   one block `{ "mod": "tree-side" }`, and the `tabs` block uses `tree-tabs`. Shipped
-  `sheet-side` (`top`, `foot`), `sheet-pane`, `files`, `changes` are used as they are.
+  `sheet-side` (`top`, `foot`), `sheet-pane`, `changes` are used as they are. The Files
+  panel is `file-explorer` (from Herdr Powertools, with its `file-editor`), so files open
+  editable; the shipped `files` mod only previews them read-only.
 - `mods/tree-side/`: `model.js` (pure tree building: grouping, helpers, tab groups,
   attention list), `activity.js` (status history and bar buckets), `git.js` (branch,
   ahead/behind, `git diff --shortstat HEAD`), `main.js` (drawing). The first three import
