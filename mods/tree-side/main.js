@@ -247,7 +247,7 @@ export default class TreeSide extends View {
           .child(this.copiedLogin === login ? "Copied" : "Copy")))];
   }
 
-  // Under a machine heading, one line: CPU GPU RAM SSD, battery (when there is one), temperature.
+  // Under a machine heading, one line: CPU, GPU (when there is one), RAM, SSD, battery (when there is one), temperature.
   statsRow(t, g) {
     const s = this.stats.get(g.machine);
     if (!s || (g.machine !== null && !this.machines.status(g.machine).connected)) return null;
@@ -261,7 +261,7 @@ export default class TreeSide extends View {
       .child(div().text_color(color).child(text));
     return h_flex().id(`stats-${machineKey(g.machine)}`).px(8).pt(1).pb(10).gap(4).flex_none().items_center().text_size(9.5)
       .child(item("cpu", "CPU", pct(s.cpu), tone(s.cpu, HOT_PERCENT)))
-      .child(item("gpu", "GPU", pct(s.gpu), tone(s.gpu, HOT_PERCENT)))
+      .when(s.gpu !== null, el => el.child(item("gpu", "GPU", pct(s.gpu), tone(s.gpu, HOT_PERCENT))))
       .child(item("ram", "RAM", pct(s.ram), tone(s.ram, HOT_PERCENT)))
       .child(item("ssd", "SSD", pct(s.ssd), tone(s.ssd, HOT_PERCENT)))
       .when(s.battery !== null, el => el.child(item(s.charging ? "battery-charging" : "battery",

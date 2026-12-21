@@ -240,6 +240,16 @@
           ]
         },
         {
+          "id": "claude-usage",
+          "type": "block",
+          "content": {
+            "mod": "claude-usage"
+          },
+          "size": {
+            "px": 28
+          }
+        },
+        {
           "id": "sidebar-footer",
           "type": "block",
           "content": {
@@ -446,5 +456,8 @@
     12,
     16
   ],
-  "preview": "mods/sheet-tabs/preview.svg"
+  "preview": "mods/sheet-tabs/preview.svg",
+  "link_handlers": [
+    "editor-links"
+  ]
 }
