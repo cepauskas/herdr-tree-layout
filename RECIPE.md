@@ -66,7 +66,8 @@ It reads stdin once, saves the limits, and gives the same stdin to your command.
     `icons/`, Lucide-style, the name in the tooltip; `muted` value, `blocked` red at ≥ 90 % or ≥ 85 °C, or battery ≤ 15 % not charging; battery
     has a charging icon while plugged in; GPU and battery are left out on machines without one). `stats.js` runs one sh script on the machine every 5 s that reads
     only /proc and /sys (Linux; GPU from nvidia-smi, amdgpu busy or i915 rc6; battery from
-    /sys/class/power_supply `capacity` and `status`). Anything it can't read shows "–" or nothing.
+    /sys/class/power_supply `capacity` and `status`); on macOS it uses iostat, ioreg, vm_stat, df
+    and pmset instead (no temperature). Anything it can't read shows "–" or nothing.
   - **Space row** (26 px): fold chevron, the space's mark (follows the layout's Space marks
     option: a color square, or an 18 px strong-colored square with its first letter or leading
     emoji, as the shipped sidebar draws it), bold name, an activity graph, `+added −removed`,

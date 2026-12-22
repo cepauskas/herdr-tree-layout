@@ -1,9 +1,27 @@
 // Live machine stats for the machine headings: CPU, GPU, RAM, SSD, battery and temperature.
-// One POSIX sh script runs on each machine (exec `on:` it) and reads only /proc and /sys,
-// so a remote Linux machine needs nothing installed. A value the machine can't report is null.
-// CPU and Intel GPU busy are measured over half a second inside the script, so it keeps no state.
+// One POSIX sh script runs on each machine (exec `on:` it). Linux: reads only /proc and /sys;
+// macOS: its own iostat, ioreg, vm_stat, df and pmset (no temperature: none of these report it).
+// Nothing to install on either. A value the machine can't report is null.
+// CPU and Intel GPU busy are measured over a moment inside the script, so it keeps no state.
 
 export const SCRIPT = String.raw`
+if [ "$(uname -s)" = Darwin ]; then
+  PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"; export LC_ALL=C
+  c=$(iostat -n 0 -c 2 -w 1 | awk 'END{if ($3 ~ /^[0-9]+$/) print 100-$3}')
+  g=$(ioreg -r -d 1 -w 0 -c IOAccelerator | sed -n 's/.*"Device Utilization %"=\([0-9]*\).*/\1/p' | sort -n | tail -1)
+  # Used memory as Activity Monitor counts it: app (anonymous, not purgeable) + wired + compressed.
+  r=$(vm_stat | awk -v total="$(sysctl -n hw.memsize)" '
+    /page size of/{for (i=1; i<NF; i++) if ($i == "of") size=$(i+1)}
+    /^Anonymous pages:/{a=$NF} /^Pages purgeable:/{p=$NF} /^Pages wired down:/{w=$NF} /^Pages occupied by compressor:/{z=$NF}
+    END{if (total && size) printf "%d", 100*(a-p+w+z)*size/total}')
+  # APFS volumes share one container, so count everything that is not available.
+  s=$(df -P / | awk 'NR==2 && $2{printf "%d", 100*($2-$4)/$2}')
+  p=$(pmset -g batt)
+  b=$(printf '%s\n' "$p" | sed -n 's/.*InternalBattery.*[^0-9]\([0-9][0-9]*\)%.*/\1/p' | head -1)
+  bs=; case $p in *"'AC Power'"*) bs=Charging;; esac
+  echo "cpu=$c gpu=$g ram=$r ssd=$s bat=$b bs=$bs mc="
+  exit 0
+fi
 cpu() { awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6; exit}' /proc/stat; }
 now() { awk '{printf "%d", $1*1000}' /proc/uptime; }
 rc6=
